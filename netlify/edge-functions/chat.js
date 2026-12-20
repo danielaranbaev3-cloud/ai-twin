@@ -19,7 +19,10 @@ function toGemini(messages) {
 
 async function gemini(key, system, messages, maxTokens) {
   const model = env('GEMINI_MODEL') || 'gemini-flash-latest';
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+  // Netlify's free AI Gateway provides GEMINI_API_KEY together with GOOGLE_GEMINI_BASE_URL; a key from Google AI Studio uses Google directly.
+  let base = (env('GOOGLE_GEMINI_BASE_URL') || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+  if (!/\/v1(beta)?$/.test(base)) base += '/v1beta';
+  const r = await fetch(`${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: toGemini(messages), generationConfig: { maxOutputTokens: maxTokens, temperature: 0.8 } }),
