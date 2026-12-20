@@ -18,15 +18,17 @@ function toGemini(messages) {
 }
 
 async function gemini(key, system, messages, maxTokens) {
-  const model = env('GEMINI_MODEL') || 'gemini-flash-latest';
   // Netlify's free AI Gateway provides GEMINI_API_KEY together with GOOGLE_GEMINI_BASE_URL; a key from Google AI Studio uses Google directly.
   let base = (env('GOOGLE_GEMINI_BASE_URL') || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
   if (!/\/v1(beta)?$/.test(base)) base += '/v1beta';
-  const r = await fetch(`${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-    method: 'POST',
-    headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: toGemini(messages), generationConfig: { maxOutputTokens: maxTokens, temperature: 0.8 } }),
-  });
+  const body = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: toGemini(messages), generationConfig: { maxOutputTokens: maxTokens, temperature: 0.8 } });
+  const models = [env('GEMINI_MODEL'), 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-flash-latest'].filter(Boolean);
+  let r;
+  for (const model of models) {
+    r = await fetch(`${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' }, body });
+    if (r.status !== 404 && r.status !== 400) break;
+    if (r.status === 400) { const t = await r.clone().text(); if (!/model|not found|not supported/i.test(t)) break; }
+  }
   if (!r.ok) {
     let msg = 'Gemini error ' + r.status; try { msg = (await r.json()).error?.message || msg; } catch {}
     return json({ error: r.status === 429 ? 'rate_limited' : 'upstream', message: r.status === 429 ? 'The free AI quota is used up for now. It resets soon (daily limits reset at midnight Pacific time).' : msg }, r.status === 429 ? 429 : 502);
