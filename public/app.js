@@ -106,9 +106,10 @@ const Speech = { active: 0, spoken: 0, cps: {}, idle: [], gen: 0,
   },
   mine(text) {
     const g = this.gen; this.active++;
+    if (status !== 'speaking') setStatus('thinking');
     MyVoice.say(text, {
       onStart: t => { if (g !== this.gen) return; if (head) { head.levelFn = () => MyVoice.level(); head.startSpeech(t, 14); head.state.speaking = true; } setCap(t); setStatus('speaking'); },
-      onEnd: () => { if (g !== this.gen) return; this.active = Math.max(0, this.active - 1); if (!this.active) { if (head) head.levelFn = null; this.done(); if (MyVoice.slow && !this.warnedSlow) { this.warnedSlow = true; toast('This device is a little slow for your cloned voice, so there may be short pauses. A newer phone or a computer makes it smoother.', 7000); } } },
+      onEnd: () => { if (g !== this.gen) return; this.active = Math.max(0, this.active - 1); if (!this.active) { if (head) head.levelFn = null; this.done(); const sl = MyVoice.slowness; if (sl > 1.4 && !this.warnedSlow) { this.warnedSlow = true; toast(`Heads up: your own voice runs on this device, and here it takes about ${sl.toFixed(1)} seconds to prepare each second of speech. Switch to a standard voice in Customize My AI for instant replies.`, 9000); } } },
     });
   },
   fake(text) { this.active++; this.faking = (this.faking || 0) + 1; head?.startSpeech(text, 14); if (head) head.state.speaking = true; setCap(text); setStatus('speaking'); const g = this.gen; setTimeout(() => { this.faking--; if (g !== this.gen) return; this.active--; if (!this.active) this.done(); }, text.length / 14 * 1000); },
@@ -121,11 +122,15 @@ synth && (synth.onvoiceschanged = () => { if (cur === 'customize') renderCustomi
 async function voiceBlobs() { const out = []; for (const k of P?.voice?.samples || []) { const b = await DB.get(k); if (b) out.push(b); } return out; }
 async function prepareMyVoice() {
   if (!P?.voice?.samples?.length || MyVoice.ready || MyVoice._preparing) return;
-  try { await MyVoice.prepare(await voiceBlobs(), P.id + ':' + (P.voice.created || 0)); } catch (e) { console.warn(e); }
+  try {
+    const key = P.id + ':' + (P.voice.created || 0), saved = P.voice.embedding || null;
+    const emb = await MyVoice.prepare({ blobs: saved ? [] : await voiceBlobs(), embedding: saved, key });
+    if (!saved && emb) { P.voice.embedding = emb; saveP(); }
+  } catch (e) { console.warn(e); }
 }
 MyVoice.onChange(v => {
   const h = $('#voiceStatus'); if (!h) return;
-  h.textContent = v.state === 'loading' ? `Loading your voice… ${v.progress}% (one-time download, about 150 MB)` : v.state === 'cloning' ? 'Cloning your voice…' : v.state === 'error' ? 'Your voice could not load: ' + v.error + ' Using a standard voice for now.' : '';
+  h.textContent = v.state === 'loading' ? `Loading your voice… ${v.progress}% (one-time download, about 165 MB)` : v.state === 'cloning' ? 'Cloning your voice…' : v.state === 'error' ? 'Your voice could not load: ' + v.error + ' Using a standard voice for now.' : '';
   h.hidden = !h.textContent;
 });
 
@@ -340,9 +345,9 @@ const Wiz = { st: null, scanner: null, rec: null,
   summary() { const v = Object.values(this.st.vres), wp = v.filter(x => x.wpm).map(x => x.wpm), pi = v.filter(x => x.pitch).map(x => x.pitch); const wpm = wp.length ? Math.round(wp.reduce((a, b) => a + b) / wp.length) : 0, pitch = pi.length ? Math.round(pi.reduce((a, b) => a + b) / pi.length) : 0; return { wpm, pitch, rate: wpm ? +clamp(wpm / 160, 0.75, 1.4).toFixed(2) : 1, vpitch: pitch ? +clamp(1 + (pitch - 165) / 320, 0.75, 1.3).toFixed(2) : 1 }; },
   r_pick() {
     const st = this.st, sm = this.summary(), vs = voiceList(), hasRec = Object.keys(st.audio).length > 0;
-    st.voice ??= hasRec ? '__mine__' : (P.settings.voice || vs[0]?.name || '');
+    st.voice ??= P.settings.voiceMode === 'mine' && hasRec ? '__mine__' : (P.settings.voice || vs[0]?.name || '');
     const mineOn = st.voice === '__mine__', mv = MyVoice;
-    const mineStatus = mv.state === 'loading' ? `Downloading the voice engine… ${mv.progress}%` : mv.state === 'cloning' ? 'Cloning your voice from your recordings…' : mv.state === 'error' ? 'Could not build it: ' + esc(mv.error) : mv.ready && st.cloned ? 'Ready. This is your own voice.' : 'One-time download of about 150 MB (use Wi-Fi). Runs on your device, free.';
+    const mineStatus = mv.state === 'loading' ? `Downloading the voice engine… ${mv.progress}%` : mv.state === 'cloning' ? 'Cloning your voice from your recordings…' : mv.state === 'error' ? 'Could not build it: ' + esc(mv.error) : mv.ready && st.cloned ? (mv.slowness ? `Ready. On this device it takes about ${mv.slowness.toFixed(1)} s to prepare each second of speech, so replies start slower.` : 'Ready. This is your own voice.') : 'Sounds like you. Free, runs on your device. One-time download of about 165 MB (use Wi-Fi). Slower: replies can take several seconds to start.';
     $('#wbody').innerHTML = `<h2>Choose your twin's voice</h2>${sm.wpm || sm.pitch ? `<p>Your voice profile: ${sm.wpm ? `you speak about <b>${sm.wpm} words per minute</b>` : ''}${sm.pitch ? `${sm.wpm ? ', and ' : ''}your pitch is about <b>${sm.pitch} Hz</b>` : ''}.</p>` : ''}
     ${hasRec ? `<div class="hitem" style="border-color:${mineOn ? 'var(--acc)' : 'var(--line)'};margin-bottom:14px"><div class="body"><b>My own voice (cloned)</b><span class="mute small" id="mine-st">${mineStatus}</span></div><button class="btn" type="button" data-mine="play">${mv.ready && st.cloned ? 'Play' : 'Build and play'}</button><button class="btn ${mineOn ? 'pri' : ''}" type="button" data-mine="pick">${mineOn ? 'Chosen' : 'Choose'}</button></div>` : '<p class="mute">Record at least one line in voice training to clone your own voice.</p>'}
     <p class="mute small">${hasRec ? 'Or use' : 'Pick'} a standard voice set to your pace:</p>
@@ -353,7 +358,7 @@ const Wiz = { st: null, scanner: null, rec: null,
     const buildMine = async () => {
       if (this.building) return; this.building = true; MyVoice.resume();
       const off = MyVoice.onChange(() => { const e = $('#mine-st'); if (e) e.textContent = MyVoice.state === 'loading' ? `Downloading the voice engine… ${MyVoice.progress}%` : MyVoice.state === 'cloning' ? 'Cloning your voice from your recordings…' : MyVoice.state === 'error' ? 'Could not build it: ' + MyVoice.error : 'Ready. This is your own voice.'; });
-      try { const order = ['free', 's1', 's2', 'st', 'q', 'num']; const blobs = order.filter(k => st.audio[k]).map(k => st.audio[k]); await MyVoice.prepare(blobs, 'wiz:' + Date.now()); st.cloned = true; } catch (e) { toast(MyVoice.error || 'Could not clone your voice on this device.'); } finally { off(); this.building = false; }
+      try { const order = ['free', 's1', 's2', 'st', 'q', 'num']; const blobs = order.filter(k => st.audio[k]).map(k => st.audio[k]); st.embedding = await MyVoice.prepare({ blobs, key: 'wiz:' + Date.now() }); st.cloned = true; } catch (e) { toast(MyVoice.error || 'Could not clone your voice on this device.'); } finally { off(); this.building = false; }
       if (st.step === 'pick') this.r_pick(); return st.cloned;
     };
     $('#wbody').onclick = async e => {
@@ -370,6 +375,7 @@ const Wiz = { st: null, scanner: null, rec: null,
       if (Object.keys(st.audio).length) { for (const k of P.voice?.samples || []) await DB.del(k); const keys = []; for (const [k, b] of Object.entries(st.audio)) { const key = 'a:' + P.id + ':' + k; await DB.set(key, b); keys.push(key); } P.voice = { wpm: sm.wpm, pitch: sm.pitch, results: st.vres, samples: keys, created: Date.now() }; }
       const mine = st.voice === '__mine__' && P.voice?.samples?.length;
       Object.assign(P.settings, { voiceMode: mine ? 'mine' : 'device', voice: mine ? P.settings.voice : (st.voice || P.settings.voice), rate: sm.rate, pitch: sm.vpitch });
+      if (mine && st.embedding) P.voice.embedding = st.embedding;
       if (mine && MyVoice.ready && st.cloned) MyVoice.voiceKey = P.id + ':' + (P.voice.created || 0); }
     await DB.set('p:' + P.id, P); st.doneAt = Date.now(); await head?.setScan(P.twin); location.hash = '#twin';
     setTimeout(() => Speech.say(`Hey ${P.name}! It's me, the AI version of you. Tap start talking, and let's chat.`), 400);
@@ -462,7 +468,7 @@ function renderCustomize() {
   const s = P.settings; $('#c-name').value = s.twinName; $('#c-pers').value = s.personality; $('#c-level').value = s.level; $('#c-holo').checked = s.holo;
   $('#c-acc').innerHTML = Object.entries(ACCENTS).map(([k, [a, b]]) => `<button type="button" data-k="${k}" aria-label="${k}" class="${s.accent === k ? 'on' : ''}" style="background:linear-gradient(135deg,${a},${b});color:${a}"></button>`).join('');
   $('#c-vinfo').textContent = P.voice ? `Matched to your recordings: ${P.voice.wpm ? P.voice.wpm + ' words per minute' : 'pace not measured'}${P.voice.pitch ? ', pitch about ' + P.voice.pitch + ' Hz' : ''}.` : 'Not trained yet. Retrain to match your speaking pace and pitch.';
-  const vs = voiceList(), cv = pickVoice(), mine = s.voiceMode === 'mine'; $('#c-dev').innerHTML = (P.voice?.samples?.length ? `<option value="__mine__" ${mine ? 'selected' : ''}>My own voice (cloned)</option>` : '') + vs.map(v => `<option value="${esc(v.name)}" ${!mine && cv?.name === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+  const vs = voiceList(), cv = pickVoice(), mine = s.voiceMode === 'mine'; $('#c-dev').innerHTML = (P.voice?.samples?.length ? `<option value="__mine__" ${mine ? 'selected' : ''}>My own voice (cloned, replies start slower)</option>` : '') + vs.map(v => `<option value="${esc(v.name)}" ${!mine && cv?.name === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   $('#c-rate').value = s.rate; $('#c-rate-v').textContent = (+s.rate).toFixed(2) + '×'; $('#c-pitch').value = s.pitch; $('#c-pitch-v').textContent = (+s.pitch).toFixed(2);
 }
 const setS = (k, v) => { P.settings[k] = v; saveP(); };
