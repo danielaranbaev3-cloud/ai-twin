@@ -4,6 +4,8 @@ import { FilesetResolver, FaceLandmarker, ImageSegmenter } from 'https://cdn.jsd
 import { STABLE, OVAL } from './head3d.js';
 
 let fileset, landmarker, segmenter, mode = '';
+const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const SPARSE = (() => { const out = []; let i = 0; for (const e of FaceLandmarker.FACE_LANDMARKS_TESSELATION) { if (i++ % 4 === 0) out.push(e); } return out; })();
 async function make(Cls, opts) {
   try { return await Cls.createFromOptions(fileset, opts); }
   catch (e) { opts.baseOptions.delegate = 'CPU'; return await Cls.createFromOptions(fileset, opts); }
@@ -50,27 +52,28 @@ export class Scanner {
   }
   async start() {
     this.onStatus?.('Starting camera…');
-    this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+    this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: MOBILE ? 960 : 1280 }, height: { ideal: MOBILE ? 720 : 960 }, frameRate: { ideal: 30, max: 30 } }, audio: false });
     this.video.srcObject = this.stream; this.video.muted = true; this.video.playsInline = true; await this.video.play();
     this.onStatus?.('Loading face tracking…'); await loadVision(); await setMode('VIDEO');
     this.running = true; this.announce(); this.tick();
   }
   stop() { this.running = false; cancelAnimationFrame(this.raf); this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; }
   announce() { const s = STEPS[this.i]; if (!s) return; this.onStep?.(this.i, s); this.speak?.(s.say); this.since = 0; this.peak = null; this.relaxed = false; this.relaxSince = 0; this.annT = performance.now(); }
-  grab(key) { const c = this[key] ??= document.createElement('canvas'); c.width = this.video.videoWidth; c.height = this.video.videoHeight; c.getContext('2d').drawImage(this.video, 0, 0); }
+  grab(key, force) { const now = performance.now(); if (!force && now - (this.grabT || 0) < 300) return; this.grabT = now; const c = this[key] ??= document.createElement('canvas'); c.width = this.video.videoWidth; c.height = this.video.videoHeight; c.getContext('2d').drawImage(this.video, 0, 0); }
   // "Capture now": take the pose as the face is right now (for when automatic detection doesn't trigger)
-  skip() { const s = STEPS[this.i]; if (!s) return; if (this.lastLm) { if (s.k === 'open') this.grab('openFrame'); this.capture(s, (this.peak?.lm || this.lastLm).map(o => ({ ...o })), this.lastM); return; } if (s.k === 'front') return; this.i++; if (this.i >= STEPS.length) this.finish(); else this.announce(); }
+  skip() { const s = STEPS[this.i]; if (!s) return; if (this.lastLm) { if (s.k === 'open') this.grab('openFrame', true); this.capture(s, (this.peak?.lm || this.lastLm).map(o => ({ ...o })), this.lastM); return; } if (s.k === 'front') return; this.i++; if (this.i >= STEPS.length) this.finish(); else this.announce(); }
   beep(f = 880) { try { const ac = this.ac ??= new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.15, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.25); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.26); } catch (e) {} }
   tick() {
     if (!this.running) return; this.raf = requestAnimationFrame(() => this.tick());
-    const v = this.video; if (v.readyState < 2) return;
-    const now = performance.now(); if (now - (this.lastT || 0) < 30) return; this.lastT = now;
+    const v = this.video; if (v.paused && !this.resuming) { this.resuming = true; v.play().catch(() => {}).finally(() => this.resuming = false); } if (v.readyState < 2) return;
+    const now = performance.now(); if (now - (this.lastT || 0) < (MOBILE ? 70 : 33)) return; this.lastT = now;
+    if (v.currentTime === this.lastVT) return; this.lastVT = v.currentTime;
     let r; try { r = landmarker.detectForVideo(v, now); } catch (e) { return; }
     const lm = r.faceLandmarks?.[0]; this.draw(lm);
     if (!lm) { this.onStatus?.('Move your face into the oval'); this.since = 0; return; }
     const bs = bsMap(r), m = metrics(lm, bs), s = STEPS[this.i]; if (!s) return; this.lastLm = lm; this.lastM = m;
     if (m.size < 0.18) { this.onStatus?.('Come a little closer'); this.since = 0; return; }
-    const ok = s.test(m, this.side);
+    const ok = s.test ? s.test(m, this.side) : false;
     if (s.val) {
       const bar = f => '▮'.repeat(Math.round(f * 10)) + '▯'.repeat(10 - Math.round(f * 10));
       if (!this.relaxed) {
@@ -99,13 +102,13 @@ export class Scanner {
   }
   finish() { this.running = false; this.onStep?.(STEPS.length, null); this.done?.(); }
   draw(lm) {
-    const c = this.overlay, x = c.getContext('2d'), W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    const c = this.overlay, x = c.getContext('2d'), W = c.clientWidth, H = c.clientHeight, dpr = MOBILE ? 1 : Math.min(2, devicePixelRatio || 1);
     if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
     x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H); if (!lm) return;
     const vw = this.video.videoWidth, vh = this.video.videoHeight, sc = Math.max(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
     const P = p => [W - (ox + p.x * vw * sc), oy + p.y * vh * sc];
     x.strokeStyle = this.accent + '55'; x.lineWidth = 0.6; x.beginPath();
-    for (const e of TESS) { const a = P(lm[e.start]), b = P(lm[e.end]); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); }
+    for (const e of (MOBILE ? SPARSE : TESS)) { const a = P(lm[e.start]), b = P(lm[e.end]); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); }
     x.stroke(); x.fillStyle = '#fff'; x.shadowColor = this.accent; x.shadowBlur = 8;
     OVAL.forEach(i => { const [a, b] = P(lm[i]); x.fillRect(a - 1.2, b - 1.2, 2.4, 2.4); }); x.shadowBlur = 0;
   }
