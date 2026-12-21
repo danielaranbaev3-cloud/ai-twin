@@ -11,6 +11,7 @@ A website where you scan your face live and then talk face to face with a 3D ver
 - **Live 3D face scan**: your camera tracks 478 points on your face. You're coached through 8 poses, and they become your twin's real expressions.
 - **3D head**: your real eyelids close when it blinks, your jaw drops when it talks, and the head turns and nods in 3D.
 - **Hands-free conversation**: tap "Start talking" once and just talk. It answers out loud with lip-sync, then listens again.
+- **Your own voice (free)**: your voice-training recordings clone your voice right on your device (Kyutai Pocket TTS). It's a one-time download of about 150 MB, then it's cached.
 - **Study Mode**: practice tests, flashcards and spoken quizzes from photos, PDFs or notes.
 - **Privacy**: the face scan and voice recordings stay on your device. You can delete them any time in Settings.
 
@@ -54,4 +55,5 @@ On iPhone, if talking doesn't work, turn on **Settings → General → Keyboard 
 - `public/head3d.js`: the 3D head (three.js).
 - `public/scan.js`: the live face scan (MediaPipe).
 - three.js, MediaPipe and the face models load from jsDelivr and Google's servers, so the repo stays small.
+- `public/myvoice.js` + `public/vendor/pocket-tts-js/`: on-device voice cloning (pocket-tts-js, MIT; Pocket TTS model weights © Kyutai, CC-BY-4.0).
 - `netlify/edge-functions/chat.js`: the private connection to the AI. It keeps your key secret.

@@ -5,3 +5,5 @@
   for = "/*"
   [headers.values]
     Permissions-Policy = "camera=(self), microphone=(self)"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "credentialless"
