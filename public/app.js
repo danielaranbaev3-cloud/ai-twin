@@ -34,7 +34,7 @@ function fixP(p) { p.settings = { ...defSettings(), ...(p.settings || {}) }; p.c
 
 /* ---------- 3D head ---------- */
 let head = null;
-try { head = new Head3D(); } catch (e) { console.error(e); }
+try { head = new Head3D(); head.onError = e => toast('Your twin hit an error and froze: ' + (e?.message || e) + '. Send me a screenshot of this message.', 15000); } catch (e) { console.error(e); }
 function mountHead(sel) { if (!head) return; const h = sel && $(sel); if (h) head.mount(h); else head.stop(); }
 function applyLook() { const s = P?.settings || defSettings(), [a, b] = ACCENTS[s.accent] || ACCENTS.violet; document.documentElement.style.setProperty('--acc', a); document.documentElement.style.setProperty('--acc2', b); head?.setAccent(a); head?.setHolo(s.holo); }
 
@@ -290,16 +290,16 @@ const Wiz = { st: null, scanner: null, rec: null,
   async r_scan() {
     const m = await loadScanMod();
     $('#wbody').innerHTML = `<div class="wizgrid"><div class="cam"><video id="vid" playsinline muted></video><canvas id="ov"></canvas><div class="oval"></div><div class="camstat" id="camstat">Press Start scan</div></div>
-    <div><h2>Live face scan</h2><p class="mute">Hold your phone at eye level in good, even light. Your twin talks you through each pose out loud and captures it automatically. These poses become your twin's real expressions.</p>
+    <div><h2>Live face scan</h2><p class="mute">Hold your phone at eye level in good, even light. Your twin talks you through each pose out loud. Relax between poses, then make the face until the bar fills up and hold it. If a pose won't register, make the face and tap <b>Capture now</b>. These poses become your twin's real expressions, and the \"ahh\" pose gives it your real teeth.</p>
     <ul class="plist2" id="plist2">${m.STEPS.map((s, i) => `<li data-i="${i}"><span class="dot"></span>${esc(s.t)}</li>`).join('')}</ul>
-    <div class="row"><button class="btn pri" id="sc-go" type="button">Start scan</button><button class="btn" id="sc-skip" type="button" hidden>Skip this pose</button><button class="btn" id="sc-re" type="button" hidden>Restart</button></div>
+    <div class="row"><button class="btn pri" id="sc-go" type="button">Start scan</button><button class="btn" id="sc-skip" type="button" hidden>Capture now</button><button class="btn" id="sc-re" type="button" hidden>Restart</button></div>
     <p class="small mute" style="margin-top:16px">No camera? <label style="text-decoration:underline;cursor:pointer">Use a front-facing photo instead<input type="file" id="sc-photo" accept="image/*" hidden></label> (expressions will be estimated).</p></div></div>`;
     const stat = t => $('#camstat').textContent = t;
     const mark = i => $$('#plist2 li').forEach(li => { const k = +li.dataset.i; li.className = k < i ? 'done' : k === i ? 'cur' : ''; li.querySelector('.dot').className = 'dot' + (k < i ? ' y' : ''); li.querySelector('.dot').textContent = k < i ? '✓' : ''; });
     const build = async (fn) => { stat('Building your 3D twin…'); try { this.st.scan = await fn(); this.go('preview'); } catch (e) { stat(e.message || 'Could not build your twin. Try again.'); } };
     $('#sc-go').onclick = async () => {
       Speech.unlock(); $('#sc-go').hidden = true; $('#sc-skip').hidden = false; $('#sc-re').hidden = false;
-      const sc = this.scanner = new m.Scanner({ video: $('#vid'), overlay: $('#ov'), accent: getComputedStyle(document.documentElement).getPropertyValue('--acc').trim(), onStatus: stat, onStep: i => { mark(i); $('#sc-skip').textContent = i === 0 ? 'Capture now' : 'Skip this pose'; }, speak: t => { try { synth?.cancel(); const u = new SpeechSynthesisUtterance(t); const v = pickVoice(); if (v) u.voice = v; synth?.speak(u); } catch (e) {} } });
+      const sc = this.scanner = new m.Scanner({ video: $('#vid'), overlay: $('#ov'), accent: getComputedStyle(document.documentElement).getPropertyValue('--acc').trim(), onStatus: stat, onStep: i => { mark(i); $('#sc-skip').textContent = 'Capture now'; }, speak: t => { try { synth?.cancel(); const u = new SpeechSynthesisUtterance(t); const v = pickVoice(); if (v) u.voice = v; synth?.speak(u); } catch (e) {} } });
       sc.done = () => { const s = this.scanner; this.scanner = null; s.stream?.getTracks().forEach(t => t.stop()); build(() => s.build()); };
       try { await sc.start(); } catch (e) { stat(e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow the camera for this site in your browser settings, then press Restart.' : 'Could not start the camera: ' + (e.message || e.name)); }
     };

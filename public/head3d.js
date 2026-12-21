@@ -48,6 +48,15 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+const MOUTH_FRAG = `
+uniform sampler2D map; uniform float alpha; varying vec2 vUv; varying float vE;
+void main(){
+  vec3 c=texture2D(map,vUv).rgb;
+  c*=mix(1.,.55,smoothstep(.6,1.,vE));
+  gl_FragColor=vec4(c,alpha);
+  #include <colorspace_fragment>
+}`;
+
 export class Head3D {
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -166,7 +175,20 @@ export class Head3D {
     const ce = new Float32Array(INNER_LIP.length + 1).fill(1); ce[INNER_LIP.length] = 0; cg.setAttribute('edge', new THREE.BufferAttribute(ce, 1));
     const lx = INNER_LIP.map(i => N3[i * 3]), lmin = Math.min(...lx), lmax = Math.max(...lx); const ch = new Float32Array(INNER_LIP.length + 1); INNER_LIP.forEach((i, j) => ch[j] = (N3[i * 3] - lmin) / (lmax - lmin) * 2 - 1); cg.setAttribute('hx', new THREE.BufferAttribute(ch, 1));
     const ci = []; for (let i = 0; i < INNER_LIP.length; i++) ci.push(INNER_LIP.length, i, (i + 1) % INNER_LIP.length); cg.setIndex(ci);
-    const cav = new THREE.Mesh(cg, new THREE.ShaderMaterial({ uniforms: { top: { value: 0 }, bot: { value: 0 }, alpha: { value: 0 } }, vertexShader: 'attribute float edge; attribute float hx; varying float vY; varying float vE; varying float vH; void main(){ vY=position.y; vE=edge; vH=hx; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: CAV_FRAG, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide }));
+    let cavMat;
+    if (scan.mouth?.img && scan.mouth.uv?.length === INNER_LIP.length) {
+      // the person's own mouth (teeth, tongue) from the "ahh" pose, mapped inside the lips
+      const mi = new Image(); mi.src = scan.mouth.img; await mi.decode().catch(() => {});
+      const mt = new THREE.Texture(mi); mt.colorSpace = THREE.SRGBColorSpace; mt.needsUpdate = true; this.mouthTex = mt;
+      const muv = new Float32Array((INNER_LIP.length + 1) * 2); let ux = 0, uy = 0;
+      scan.mouth.uv.forEach(([u, v], j) => { muv[j * 2] = u; muv[j * 2 + 1] = v; ux += u; uy += v; });
+      muv[INNER_LIP.length * 2] = ux / INNER_LIP.length; muv[INNER_LIP.length * 2 + 1] = uy / INNER_LIP.length;
+      cg.setAttribute('uv', new THREE.BufferAttribute(muv, 2));
+      cavMat = new THREE.ShaderMaterial({ uniforms: { map: { value: mt }, top: { value: 0 }, bot: { value: 0 }, alpha: { value: 0 } }, vertexShader: 'attribute float edge; varying vec2 vUv; varying float vE; void main(){ vUv=uv; vE=edge; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: MOUTH_FRAG, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+    } else {
+      cavMat = new THREE.ShaderMaterial({ uniforms: { top: { value: 0 }, bot: { value: 0 }, alpha: { value: 0 } }, vertexShader: 'attribute float edge; attribute float hx; varying float vY; varying float vE; varying float vH; void main(){ vY=position.y; vE=edge; vH=hx; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: CAV_FRAG, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+    }
+    const cav = new THREE.Mesh(cg, cavMat);
     cav.renderOrder = 1; cav.frustumCulled = false;
 
     // depth-mapped bust (hair, ears, neck, shoulders) behind the face mesh
@@ -247,6 +269,9 @@ export class Head3D {
   }
   loop(now) {
     this.raf = requestAnimationFrame(this.loop);
+    try { this.step(now); } catch (e) { if (!this.errShown) { this.errShown = true; console.error(e); this.onError?.(e); } }
+  }
+  step(now) {
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; const t = now / 1000; this.uni.time.value = t;
     const S = this.state, w = this.w;
     let tg = [0, 0, 0];
@@ -270,10 +295,10 @@ export class Head3D {
     ap('brows', S.thinking ? 0.45 : S.speaking ? 0.12 * Math.max(0, Math.sin(t * 2.2)) + this.nod * 0.25 : 0, 4, 3);
     this.nod *= Math.exp(-dt * 3);
 
-    let yaw = 0.07 * Math.sin(t * 0.37) + 0.03 * Math.sin(t * 0.93), pitch = 0.025 * Math.sin(t * 0.51), roll = 0.02 * Math.sin(t * 0.29);
-    if (S.speaking) { yaw += 0.03 * Math.sin(t * 1.7); pitch += 0.05 * this.nod + 0.015 * Math.sin(t * 2.6); }
-    if (S.listening) { roll += 0.045; pitch += 0.02 * Math.max(0, Math.sin(t * 2.2)); }
-    if (S.thinking) { pitch -= 0.06; roll -= 0.04; yaw += 0.05; }
+    let yaw = 0.11 * Math.sin(t * 0.37) + 0.045 * Math.sin(t * 0.93 + 1), pitch = 0.04 * Math.sin(t * 0.51) + 0.015 * Math.sin(t * 1.3), roll = 0.035 * Math.sin(t * 0.29 + 2);
+    if (S.speaking) { yaw += 0.06 * Math.sin(t * 1.7) + 0.03 * Math.sin(t * 3.1); pitch += 0.09 * this.nod + 0.03 * Math.sin(t * 2.6); roll += 0.025 * Math.sin(t * 1.1); }
+    if (S.listening) { roll += 0.06; pitch += 0.035 * Math.max(0, Math.sin(t * 2.2)); }
+    if (S.thinking) { pitch -= 0.08; roll -= 0.05; yaw += 0.09; }
     this.hp ??= { yaw, pitch, roll }; for (const k of ['yaw', 'pitch', 'roll']) this.hp[k] += ({ yaw, pitch, roll }[k] - this.hp[k]) * (1 - Math.exp(-dt * 3));
 
     if (this.head) this.pose(t); else this.posePlaceholder(t);
