@@ -250,7 +250,14 @@ export class Head3D {
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; const t = now / 1000; this.uni.time.value = t;
     const S = this.state, w = this.w;
     let tg = [0, 0, 0];
-    if (S.speaking && this.sp) {
+    if (S.speaking && this.levelFn) {
+      // lip-sync from the real audio: loudness opens the jaw, the text gives the lip shape
+      const lv = this.levelFn(), o = Math.min(1, Math.max(0, (lv - 0.012) * 7.5));
+      let shape = [0, 0, 0];
+      if (this.sp) { const f = (now - this.sp.start) * this.sp.cps / 1000, i = Math.floor(f); shape = this.viseme(this.sp.text[i]); }
+      tg = [o * 0.9, o > 0.05 ? shape[1] * 0.8 : 0, o > 0.05 ? shape[2] * 0.7 : 0];
+      if (o > 0.25) this.nod = Math.min(1, this.nod + dt * 0.8);
+    } else if (S.speaking && this.sp) {
       const sp = this.sp, f = (now - sp.start) * sp.cps / 1000, i = Math.floor(f);
       if (i >= 0 && i < sp.text.length + 2) { const a = this.viseme(sp.text[i]), b = this.viseme(sp.text[i + 1]), fr = f - i; tg = a.map((v, k) => v * (1 - fr * 0.5) + b[k] * fr * 0.5); }
     }
