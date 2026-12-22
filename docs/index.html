@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#05050b">
+<title>AI Twin</title>
+<meta name="claude:search" content="A futuristic app where you build a 3D AI digital twin of yourself from a face scan, then talk with it. The twin is a 3D model of your own face that blinks, turns its head and moves its lips as it speaks, and it tutors you with practice tests and flashcards. Dark black interface with purple and blue glow and glass panels, like an AI avatar or personal tutor app.">
+<meta name="description" content="Create a 3D AI digital twin of yourself from a live face scan, then talk to it face to face. It answers anything and tutors you out loud.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>window.coi = { quiet: true };</script>
+<script src="coi-serviceworker.min.js"></script>
+</head>
+<body>
+
+<header class="top" id="top" hidden>
+ <a class="brand" href="#home"><span class="orb"></span>AI Twin</a>
+ <nav id="nav">
+  <a href="#home" data-v="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+  <a href="#twin" data-v="twin"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><path d="M9.5 9h.01M14.5 9h.01M10 12.5c1 .8 3 .8 4 0M5 21c1.5-3 4-4.5 7-4.5s5.5 1.5 7 4.5"/></svg><span>My AI Twin</span></a>
+  <a href="#study" data-v="study"><svg class="i" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M9 7h6"/></svg><span>Study Mode</span></a>
+  <a href="#history" data-v="history"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>History</span></a>
+  <a href="#customize" data-v="customize"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Customize My AI</span></a>
+  <a href="#settings" data-v="settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Settings</span></a>
+ </nav>
+ <button class="btn" id="who" title="Switch account" type="button">Account</button>
+</header>
+
+<main>
+<!-- AUTH -->
+<section class="view" id="v-auth" hidden>
+ <div class="auth-hero">
+  <h1>Meet the AI version of you.</h1>
+  <p class="mute">Scan your face live, and talk face to face with a 3D twin that looks like you, answers anything and tutors you out loud.</p>
+  <div class="stage" id="stage-auth"></div>
+ </div>
+ <div class="glass auth-card">
+  <div class="tabs"><button id="tab-up" class="on" type="button">Sign up</button><button id="tab-in" type="button">Log in</button></div>
+  <form id="f-up">
+   <label class="f">Your name<input class="inp" id="up-name" autocomplete="given-name" required maxlength="40" placeholder="e.g. Daniel"></label>
+   <label class="f">Your twin's name<input class="inp" id="up-twin" maxlength="30" placeholder="e.g. Daniel AI"></label>
+   <button class="btn pri" style="width:100%">Create my account</button>
+  </form>
+  <div id="f-in" hidden><div class="plist" id="plist"></div><p class="mute small" id="plist-empty" hidden>No accounts on this device yet. Sign up first.</p></div>
+  <p class="mute small" style="margin:18px 0 0">Your account, face scan and voice recordings stay on this device. Only what you say or type to your twin is sent to the AI.</p>
+ </div>
+</section>
+
+<!-- HOME -->
+<section class="view" id="v-home" hidden>
+ <div class="hero">
+  <div>
+   <p class="mute" id="home-hi" style="font-weight:600"></p>
+   <h1 id="home-h"></h1>
+   <p class="mute" id="home-p"></p>
+   <div class="row" style="margin-top:20px">
+    <a class="btn pri" href="#create" id="home-create">Create My AI</a>
+    <a class="btn" href="#twin" id="home-talk">Talk face to face</a>
+    <a class="btn" href="#study">Study Mode</a>
+   </div>
+   <ul class="checks" id="home-checks"></ul>
+  </div>
+  <div class="stage" id="stage-home"></div>
+ </div>
+ <div class="cards">
+  <div class="glass card"><div class="k" id="st-chats">0</div><div class="mute">conversations</div></div>
+  <div class="glass card"><div class="k" id="st-tests">0</div><div class="mute">practice tests taken</div></div>
+  <div class="glass card"><div class="k" id="st-avg">–</div><div class="mute">average test score</div></div>
+  <div class="glass card"><div class="k" id="st-cards">0</div><div class="mute">flashcards mastered</div></div>
+ </div>
+</section>
+
+<!-- TWIN -->
+<section class="view" id="v-twin" hidden>
+ <div class="twin-l">
+  <div class="stage" id="stage-twin">
+   <div class="pill" id="pill" data-s="idle"><i></i><span>Ready</span></div>
+   <div class="you" id="you"></div>
+   <div class="caption" id="cap"></div>
+  </div>
+  <div class="dock">
+   <button class="ib" id="stopBtn" type="button" title="Stop" aria-label="Stop"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+   <button class="talk" id="talkBtn" type="button"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Start talking</span></button>
+   <button class="ib" id="speakToggle" type="button" title="Voice on or off" aria-label="Voice on or off"></button>
+  </div>
+  <p class="mute small" id="talkHint" style="text-align:center;margin:0"></p>
+  <p class="small" id="voiceStatus" style="text-align:center;margin:0;color:var(--acc)" hidden></p>
+ </div>
+ <div class="glass chat">
+  <div class="chat-h"><b id="chat-title">New conversation</b><button class="btn" id="newChat" type="button">New chat</button></div>
+  <div id="msgs"></div>
+  <div class="att" id="att" hidden><img id="att-img" alt="Attached photo"><span class="mute small">Photo attached</span><button class="btn" id="att-x" type="button">Remove</button></div>
+  <form id="composer">
+   <button type="button" class="ib" id="attachBtn" title="Attach a photo of homework" aria-label="Attach a photo"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg></button>
+   <input type="file" id="attachFile" accept="image/*" hidden>
+   <textarea id="msg" rows="1" placeholder="Or type here…" aria-label="Message"></textarea>
+   <button class="ib pri" id="sendBtn" aria-label="Send"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+  </form>
+ </div>
+</section>
+
+<!-- STUDY -->
+<section class="view" id="v-study" hidden>
+ <h2>Study Mode</h2>
+ <p class="mute">Upload worksheets, PDFs or photos of homework. Your twin turns them into practice tests and flashcards, then tutors you out loud.</p>
+ <div class="sub" id="study-tabs"><button data-t="mat" class="on">Materials</button><button data-t="test">Practice test</button><button data-t="cards">Flashcards</button><button data-t="prog">Progress</button></div>
+ <div id="st-mat">
+  <div class="grid2">
+   <div class="glass card">
+    <h3>Add material</h3>
+    <label class="drop" id="drop"><svg class="i" viewBox="0 0 24 24" style="width:30px;height:30px"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><b>Upload photos, PDFs or text files</b><span class="mute small">Worksheets, study guides, notes, homework photos</span><input type="file" id="upFiles" accept="image/*,application/pdf,.txt,.md" multiple hidden></label>
+    <label class="f" style="margin-top:16px">…or paste notes<textarea class="inp" id="pasteText" rows="4" placeholder="Paste a study guide, notes or questions"></textarea></label>
+    <div class="row"><input class="inp" id="pasteName" placeholder="Name it (optional)" style="flex:1;margin:0"><button class="btn" id="addPaste" type="button">Add notes</button></div>
+    <hr>
+    <h3>Or just pick a topic</h3>
+    <div class="row"><input class="inp" id="topicIn" placeholder="e.g. Photosynthesis, quadratic equations" style="flex:1;margin:0"><button class="btn" id="addTopic" type="button">Add topic</button></div>
+   </div>
+   <div class="glass card">
+    <h3>Generation options</h3>
+    <div class="row">
+     <label class="f" style="flex:1">Questions<select class="inp" id="optN"><option>5</option><option selected>8</option><option>12</option><option>15</option></select></label>
+     <label class="f" style="flex:1">Difficulty<select class="inp" id="optD"><option>easy</option><option selected>medium</option><option>hard</option></select></label>
+    </div>
+    <p class="mute small">Each material can become a practice test, a flashcard deck, a step-by-step lesson with your twin, or a spoken quiz.</p>
+    <div id="genStatus" class="mute small" role="status"></div>
+   </div>
+  </div>
+  <h3 style="margin-top:26px">Your materials</h3>
+  <div id="matList" class="list"></div>
+ </div>
+ <div id="st-test" hidden></div>
+ <div id="st-cards" hidden></div>
+ <div id="st-prog" hidden></div>
+</section>
+
+<!-- HISTORY -->
+<section class="view" id="v-history" hidden>
+ <h2>Conversation History</h2>
+ <div class="row" style="margin-bottom:16px"><input class="inp" id="hSearch" placeholder="Search conversations" style="flex:1;margin:0;max-width:520px"><button class="btn danger" id="hClear" type="button">Delete all</button></div>
+ <div id="hList" class="list"></div>
+</section>
+
+<!-- CUSTOMIZE -->
+<section class="view" id="v-customize" hidden>
+ <h2>Customize My AI</h2>
+ <div class="grid2">
+  <div>
+   <div class="glass sec">
+    <h3>Identity</h3>
+    <label class="f">Twin name<input class="inp" id="c-name" maxlength="30"></label>
+    <label class="f">Personality<select class="inp" id="c-pers">
+     <option value="tutor">Patient tutor — explains, checks understanding</option>
+     <option value="friend">Friendly — casual and upbeat</option>
+     <option value="coach">Hype coach — energetic, motivating</option>
+     <option value="direct">Straight shooter — short and clear</option>
+     <option value="mentor">Calm mentor — thoughtful and encouraging</option>
+    </select></label>
+    <label class="f">Explanation level<select class="inp" id="c-level">
+     <option value="simple">Simple — like I'm new to this</option>
+     <option value="standard">Standard</option>
+     <option value="advanced">Advanced — go deep</option>
+    </select></label>
+   </div>
+   <div class="glass sec">
+    <h3>Look</h3>
+    <p class="mute small">Glow color</p>
+    <div class="sw" id="c-acc"></div>
+    <div class="tog"><span>Hologram effect</span><input type="checkbox" id="c-holo"></div>
+    <div class="row" style="margin-top:12px"><a class="btn" href="#create">Rescan my face</a></div>
+   </div>
+  </div>
+  <div class="glass sec">
+   <h3>Voice</h3>
+   <p class="mute small" id="c-vinfo"></p>
+   <label class="f">Voice<select class="inp" id="c-dev"></select></label>
+   <label class="f">Speaking pace <span class="mute" id="c-rate-v"></span><input type="range" id="c-rate" min="0.7" max="1.5" step="0.01"></label>
+   <label class="f">Pitch <span class="mute" id="c-pitch-v"></span><input type="range" id="c-pitch" min="0.5" max="1.6" step="0.01"></label>
+   <div class="row"><button class="btn pri" id="c-test" type="button">Preview voice</button><button class="btn" id="c-retrain" type="button">Retrain voice</button></div>
+  </div>
+ </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="view" id="v-settings" hidden>
+ <h2>Settings</h2>
+ <div class="grid2">
+  <div>
+   <div class="glass sec">
+    <h3>Conversation</h3>
+    <div class="tog"><span>Memory across conversations<br><span class="mute small">Your twin can refer back to earlier chats and test scores</span></span><input type="checkbox" id="s-memory"></div>
+    <div class="tog"><span>Speak answers out loud</span><input type="checkbox" id="s-speak"></div>
+    <div class="tog"><span>Show captions</span><input type="checkbox" id="s-captions"></div>
+   </div>
+   <div class="glass sec">
+    <h3>AI connection</h3>
+    <p class="mute small" id="s-server"></p>
+    <div id="s-code-w"><label class="f">Your Gemini key<input class="inp" id="s-code" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your free key here"></label><div class="row" style="margin-bottom:14px"><button class="btn" id="s-test" type="button">Test my key</button><a class="btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a free key</a></div></div>
+    <div id="s-caps" class="list" style="gap:8px"></div>
+   </div>
+  </div>
+  <div>
+   <div class="glass sec">
+    <h3>Privacy and your data</h3>
+    <p class="mute small">Your face scan and voice recordings are stored only in this browser on this device. They are never uploaded. Only what you say or type to your twin, and photos you attach to a question, go to the AI.</p>
+    <div id="s-data" class="list" style="gap:8px;margin:14px 0"></div>
+    <div class="list" style="gap:8px">
+     <button class="btn danger" id="d-face" type="button">Delete my face scan</button>
+     <button class="btn danger" id="d-voice" type="button">Delete my voice recordings</button>
+     <button class="btn danger" id="d-chats" type="button">Delete all conversations</button>
+     <button class="btn danger" id="d-study" type="button">Delete study materials and progress</button>
+     <button class="btn danger" id="d-all" type="button">Delete my account and everything in it</button>
+    </div>
+    <button class="btn" id="s-out" type="button" style="margin-top:16px">Sign out</button>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- CREATE -->
+<section class="view" id="v-create" hidden>
+ <div class="steps" id="wsteps"></div>
+ <div class="glass wiz" id="wbody"></div>
+</section>
+</main>
+
+<div id="toast" role="status" hidden></div>
+<div id="modal" hidden></div>
+<div id="boot" class="boot"><span class="orb"></span>Loading your twin…</div>
+<script type="module" src="app.js"></script>
+</body></html>
