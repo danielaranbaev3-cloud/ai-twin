@@ -117,7 +117,7 @@ function voiceList() { if (!synth) return []; const lang = (navigator.language |
 function pickVoice() { const vs = synth?.getVoices() || []; return vs.find(v => v.name === P?.settings.voice) || voiceList()[0] || null; }
 const Speech = { active: 0, spoken: 0, cps: {}, idle: [], gen: 0,
   unlock() { if (P?.settings.voiceMode === 'mine') MyVoice.resume(); if (!synth || this.unlocked) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); this.unlocked = true; } catch (e) {} },
-  stop() { this.gen++; MyVoice.stop(); if (head) head.levelFn = null; try { synth?.cancel(); } catch (e) {} this.active = 0; head && (head.state.speaking = false, head.endSpeech()); setCap(''); if (status === 'speaking') setStatus('idle'); },
+  stop() { this.gen++; this.waiting = []; MyVoice.stop(); if (head) head.levelFn = null; try { synth?.cancel(); } catch (e) {} this.active = 0; head && (head.state.speaking = false, head.endSpeech()); setCap(''); if (status === 'speaking') setStatus('idle'); },
   say(text, force = true) { this.unlock(); this.stop(); this.spoken = 0; this.push(text, true, force); },
   begin() { this.spoken = 0; },
   push(full, final, force) {
@@ -126,11 +126,15 @@ const Speech = { active: 0, spoken: 0, cps: {}, idle: [], gen: 0,
     if (final && rest.trim()) { out.push(rest); this.spoken += rest.length; }
     let acc = ''; for (const s of out) { acc += s; if (acc.trim().length > 30 || final) { this.enq(acc); acc = ''; } } if (acc.trim()) this.spoken -= acc.length;
   },
-  enq(raw) {
-    const text = speakable(raw); if (!text) return;
+  enqDevice(text) { const m = P.settings.voiceMode; P.settings.voiceMode = 'device'; try { this.enq(text, true); } finally { P.settings.voiceMode = m; } },
+  enq(raw, isText) {
+    const text = isText ? raw : speakable(raw); if (!text) return;
     const s = P?.settings || defSettings(), v = pickVoice(), key = v?.name || 'default', g = this.gen;
     if (s.voiceMode === 'mine' && MyVoice.ready) { this.mine(text); return; }
-    if (s.voiceMode === 'mine' && P?.voice?.samples?.length) prepareMyVoice();
+    if (s.voiceMode === 'mine' && P?.voice?.samples?.length && MyVoice.state !== 'error') {
+      // never fall back to a robot voice: hold the words until your own voice is ready
+      prepareMyVoice(); this.waiting.push(text); this.active++; setStatus('thinking'); setCap('Getting your voice ready…'); return;
+    }
     if (!synth || !synth.getVoices().length) { this.fake(text); return; }
     const u = new SpeechSynthesisUtterance(text); u.rate = s.rate; u.pitch = s.pitch; if (v) { u.voice = v; u.lang = v.lang; }
     this.active++; let t0 = 0, safety = 0;
@@ -145,9 +149,11 @@ const Speech = { active: 0, spoken: 0, cps: {}, idle: [], gen: 0,
     if (status !== 'speaking') setStatus('thinking');
     MyVoice.say(text, {
       onStart: t => { if (g !== this.gen) return; if (head) { head.levelFn = () => MyVoice.level(); head.startSpeech(t, 14); head.state.speaking = true; } setCap(t); setStatus('speaking'); },
-      onEnd: () => { if (g !== this.gen) return; this.active = Math.max(0, this.active - 1); if (!this.active) { if (head) head.levelFn = null; this.done(); const sl = MyVoice.slowness; if (sl > 1.4 && !this.warnedSlow) { this.warnedSlow = true; toast(`Heads up: your own voice runs on this device, and here it takes about ${sl.toFixed(1)} seconds to prepare each second of speech. Switch to a standard voice in Customize My AI for instant replies.`, 9000); } } },
+      onEnd: () => { if (g !== this.gen) return; this.active = Math.max(0, this.active - 1); if (!this.active) { if (head) head.levelFn = null; this.done(); const sl = MyVoice.slowness; if (sl > 1.4 && !this.warnedSlow) { this.warnedSlow = true; toast(`Heads up: your own voice runs on this device, and here it takes about ${sl.toFixed(1)} seconds to prepare each second of speech. It speeds up on a stronger computer, and short questions get the fastest answers.`, 9000); } } },
     });
   },
+  waiting: [],
+  flushWaiting() { const w = this.waiting.splice(0); if (!w.length) return; this.active = Math.max(0, this.active - w.length); const g = this.gen; for (const t of w) { if (g !== this.gen) return; if (MyVoice.ready) this.mine(t); else { P.settings.voiceMode === 'mine' && (P.settings._fallback = true); this.enqDevice(t); } } },
   fake(text) { this.active++; this.faking = (this.faking || 0) + 1; head?.startSpeech(text, 14); if (head) head.state.speaking = true; setCap(text); setStatus('speaking'); const g = this.gen; setTimeout(() => { this.faking--; if (g !== this.gen) return; this.active--; if (!this.active) this.done(); }, text.length / 14 * 1000); },
   done() { head && (head.state.speaking = false, head.endSpeech()); setCap(''); if (status === 'speaking') setStatus('idle'); this.idle.forEach(f => f()); },
 };
@@ -165,6 +171,7 @@ async function prepareMyVoice() {
   } catch (e) { console.warn(e); }
 }
 MyVoice.onChange(v => {
+  if (v.state === 'ready' || v.state === 'error') Speech.flushWaiting();
   const h = $('#voiceStatus'); if (!h) return;
   h.textContent = v.state === 'loading' ? `Loading your voice… ${v.progress}% (one-time download, about 165 MB)` : v.state === 'cloning' ? 'Cloning your voice…' : v.state === 'error' ? 'Your voice could not load: ' + v.error + ' Using a standard voice for now.' : '';
   h.hidden = !h.textContent;
@@ -254,7 +261,7 @@ function sysPrompt() {
   if (s.memory) { const past = P.convos.filter(c => c !== conv && c.msgs.length).slice(0, 8).map(c => `- ${new Date(c.updated).toDateString()}: "${c.title}" (${c.msgs.filter(m => m.role === 'user').slice(0, 3).map(m => m.text.slice(0, 110)).join(' / ')})`).join('\n'); const res = P.study.results.slice(-6).map(r => `- ${r.topic}: ${r.score}/${r.total}`).join('\n'); if (past) mem += `\nEarlier conversations with ${P.name}:\n${past}\n`; if (res) mem += `\nRecent practice test scores:\n${res}\n`; }
   return `You are ${tn}, the AI digital twin of ${P.name}. You appear on ${P.name}'s screen as a 3D version of their own face and you are talking with them face to face, out loud, in real time. Talk to ${P.name} directly and warmly, like a smarter version of themselves, but never claim to be a real human or invent memories you weren't given.
 Personality: ${PERS[s.personality] || PERS.tutor}. Explanation level: ${s.level}.
-This is a spoken conversation: reply the way a person talks, usually 1 to 4 short sentences, and end with a question when it keeps things flowing. When teaching math or a process, go one small step at a time, write math simply (3x + 5 = 20, x^2), and check understanding before moving on. For homework, guide with hints before giving final answers unless asked directly. When quizzing, ask one question at a time and wait. No lists, tables, headings or emoji. If a photo is attached, read it carefully and refer to what you see.
+This is a spoken conversation: reply the way a person talks, usually 1 to 4 short sentences${s.voiceMode === 'mine' ? ' (with your own cloned voice, keep it to 1 or 2 short sentences so you can answer quickly)' : ''}, and end with a question when it keeps things flowing. When teaching math or a process, go one small step at a time, write math simply (3x + 5 = 20, x^2), and check understanding before moving on. For homework, guide with hints before giving final answers unless asked directly. When quizzing, ask one question at a time and wait. No lists, tables, headings or emoji. If a photo is attached, read it carefully and refer to what you see.
 Today is ${new Date().toDateString()}.${mem}`;
 }
 function buildMessages() {
@@ -381,11 +388,11 @@ const Wiz = { st: null, scanner: null, rec: null,
   summary() { const v = Object.values(this.st.vres), wp = v.filter(x => x.wpm).map(x => x.wpm), pi = v.filter(x => x.pitch).map(x => x.pitch); const wpm = wp.length ? Math.round(wp.reduce((a, b) => a + b) / wp.length) : 0, pitch = pi.length ? Math.round(pi.reduce((a, b) => a + b) / pi.length) : 0; return { wpm, pitch, rate: wpm ? +clamp(wpm / 160, 0.75, 1.4).toFixed(2) : 1, vpitch: pitch ? +clamp(1 + (pitch - 165) / 320, 0.75, 1.3).toFixed(2) : 1 }; },
   r_pick() {
     const st = this.st, sm = this.summary(), vs = voiceList(), hasRec = Object.keys(st.audio).length > 0;
-    st.voice ??= P.settings.voiceMode === 'mine' && hasRec ? '__mine__' : (P.settings.voice || vs[0]?.name || '');
+    st.voice ??= hasRec ? '__mine__' : (P.settings.voice || vs[0]?.name || '');
     const mineOn = st.voice === '__mine__', mv = MyVoice;
-    const mineStatus = mv.state === 'loading' ? `Downloading the voice engine… ${mv.progress}%` : mv.state === 'cloning' ? 'Cloning your voice from your recordings…' : mv.state === 'error' ? 'Could not build it: ' + esc(mv.error) : mv.ready && st.cloned ? (mv.slowness ? `Ready. On this device it takes about ${mv.slowness.toFixed(1)} s to prepare each second of speech, so replies start slower.` : 'Ready. This is your own voice.') : 'Sounds like you. Free, runs on your device. One-time download of about 165 MB (use Wi-Fi). Slower: replies can take several seconds to start.';
+    const mineStatus = mv.state === 'loading' ? `Downloading the voice engine… ${mv.progress}%` : mv.state === 'cloning' ? 'Cloning your voice from your recordings…' : mv.state === 'error' ? 'Could not build it: ' + esc(mv.error) : mv.ready && st.cloned ? (mv.slowness ? `Ready. On this device it takes about ${mv.slowness.toFixed(1)} s to prepare each second of speech, so replies start slower.` : 'Ready. This is your own voice.') : 'Building your voice from your recordings… Free, runs on your device. One-time download of about 165 MB (use Wi-Fi).';
     $('#wbody').innerHTML = `<h2>Choose your twin's voice</h2>${sm.wpm || sm.pitch ? `<p>Your voice profile: ${sm.wpm ? `you speak about <b>${sm.wpm} words per minute</b>` : ''}${sm.pitch ? `${sm.wpm ? ', and ' : ''}your pitch is about <b>${sm.pitch} Hz</b>` : ''}.</p>` : ''}
-    ${hasRec ? `<div class="hitem" style="border-color:${mineOn ? 'var(--acc)' : 'var(--line)'};margin-bottom:14px"><div class="body"><b>My own voice (cloned)</b><span class="mute small" id="mine-st">${mineStatus}</span></div><button class="btn" type="button" data-mine="play">${mv.ready && st.cloned ? 'Play' : 'Build and play'}</button><button class="btn ${mineOn ? 'pri' : ''}" type="button" data-mine="pick">${mineOn ? 'Chosen' : 'Choose'}</button></div>` : '<p class="mute">Record at least one line in voice training to clone your own voice.</p>'}
+    ${hasRec ? `<div class="hitem" style="border-color:${mineOn ? 'var(--acc)' : 'var(--line)'};margin-bottom:14px"><div class="body"><b>My own voice (cloned) · recommended</b><span class="mute small" id="mine-st">${mineStatus}</span></div><button class="btn" type="button" data-mine="play">${mv.ready && st.cloned ? 'Play' : 'Build and play'}</button><button class="btn ${mineOn ? 'pri' : ''}" type="button" data-mine="pick">${mineOn ? 'Chosen' : 'Choose'}</button></div>` : '<p class="mute">Record at least one line in voice training to clone your own voice.</p>'}
     <p class="mute small">${hasRec ? 'Or use' : 'Pick'} a standard voice set to your pace:</p>
     ${vs.length ? `<div class="list">${vs.slice(0, 10).map(v => `<div class="hitem"><div class="body"><b>${esc(v.name)}</b><span class="mute small">${esc(v.lang)}</span></div><button class="btn" type="button" data-play="${esc(v.name)}">Play</button><button class="btn ${st.voice === v.name ? 'pri' : ''}" type="button" data-pick="${esc(v.name)}">${st.voice === v.name ? 'Chosen' : 'Choose'}</button></div>`).join('')}</div>` : '<p class="mute">This browser has no built-in voices.</p>'}
     <div class="row" style="margin-top:20px"><button class="btn" id="pk-back" type="button">Back</button><button class="btn pri" id="pk-save" type="button">Save my twin</button></div>`;
@@ -403,6 +410,7 @@ const Wiz = { st: null, scanner: null, rec: null,
       if (p || c) { const name = (p || c).dataset.play || c.dataset.pick; withSettings({ voiceMode: 'device', voice: name, rate: sm.rate, pitch: sm.vpitch }, () => Speech.say(sample)); }
       if (c) { st.voice = c.dataset.pick; this.r_pick(); }
     };
+    if (hasRec && !st.cloned && !this.building && MyVoice.state !== 'error') buildMine();
     $('#pk-back').onclick = () => this.go('voice'); $('#pk-save').onclick = () => this.finish(true);
   },
   async finish(withVoice) {
