@@ -126,7 +126,7 @@ const Speech = { active: 0, spoken: 0, cps: {}, idle: [], gen: 0,
     if (!force && !P?.settings.autoSpeak) return; let rest = full.slice(this.spoken); const out = [];
     for (;;) { const m = rest.match(/^[\s\S]*?(?:[.!?…]+["'”’)\]]*(?=\s)|\n)/); if (!m) break; this.spoken += m[0].length; rest = rest.slice(m[0].length); if (m[0].trim()) out.push(m[0]); }
     if (final && rest.trim()) { out.push(rest); this.spoken += rest.length; }
-    let acc = ''; for (const s of out) { acc += s; if (acc.trim().length > 30 || final) { this.enq(acc); acc = ''; } } if (acc.trim()) this.spoken -= acc.length;
+    const minLen = P?.settings.voiceMode === 'mine' ? 1 : 30; let acc = ''; for (const s of out) { acc += s; if (acc.trim().length > minLen || final) { this.enq(acc); acc = ''; } } if (acc.trim()) this.spoken -= acc.length;
   },
   enqDevice(text) { const m = P.settings.voiceMode; P.settings.voiceMode = 'device'; try { this.enq(text, true); } finally { P.settings.voiceMode = m; } },
   enq(raw, isText) {
@@ -263,7 +263,7 @@ function sysPrompt() {
   if (s.memory) { const past = P.convos.filter(c => c !== conv && c.msgs.length).slice(0, 8).map(c => `- ${new Date(c.updated).toDateString()}: "${c.title}" (${c.msgs.filter(m => m.role === 'user').slice(0, 3).map(m => m.text.slice(0, 110)).join(' / ')})`).join('\n'); const res = P.study.results.slice(-6).map(r => `- ${r.topic}: ${r.score}/${r.total}`).join('\n'); if (past) mem += `\nEarlier conversations with ${P.name}:\n${past}\n`; if (res) mem += `\nRecent practice test scores:\n${res}\n`; }
   return `You are ${tn}, the AI digital twin of ${P.name}. You appear on ${P.name}'s screen as a 3D version of their own face and you are talking with them face to face, out loud, in real time. Talk to ${P.name} directly and warmly, like a smarter version of themselves, but never claim to be a real human or invent memories you weren't given.
 Personality: ${PERS[s.personality] || PERS.tutor}. Explanation level: ${s.level}.
-This is a spoken conversation: reply the way a person talks, usually 1 to 4 short sentences${s.voiceMode === 'mine' ? ' (with your own cloned voice, keep it to 1 or 2 short sentences so you can answer quickly)' : ''}, and end with a question when it keeps things flowing. When teaching math or a process, go one small step at a time, write math simply (3x + 5 = 20, x^2), and check understanding before moving on. For homework, guide with hints before giving final answers unless asked directly. When quizzing, ask one question at a time and wait. No lists, tables, headings or emoji. If a photo is attached, read it carefully and refer to what you see.
+This is a spoken conversation: reply the way a person talks, usually 1 to 4 short sentences${s.voiceMode === 'mine' ? ' (with your own cloned voice: always start with a very short first sentence of 2 to 5 words, like "Good question." or "Sure, here's how.", then at most 2 more short sentences, so you can start talking right away)' : ''}, and end with a question when it keeps things flowing. When teaching math or a process, go one small step at a time, write math simply (3x + 5 = 20, x^2), and check understanding before moving on. For homework, guide with hints before giving final answers unless asked directly. When quizzing, ask one question at a time and wait. No lists, tables, headings or emoji. If a photo is attached, read it carefully and refer to what you see.
 Today is ${new Date().toDateString()}.${mem}`;
 }
 function buildMessages() {

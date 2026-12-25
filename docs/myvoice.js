@@ -49,6 +49,8 @@ export const MyVoice = {
       }
       this.voice = await this.tts.loadVoiceEmbedding(emb, 'me');
       this.embedding = emb; this.voiceKey = key; this.set('ready', { progress: 100 });
+      // warm up the engine once in the background (the very first generation is the slowest)
+      setTimeout(() => { if (!this.pumping && !this.queue.length) this.tts.generate('Okay.', { voice: this.voice, onChunk: () => {} }).catch(() => {}); }, 50);
       return emb;
     })();
     try { return await this._preparing; } catch (e) { this.set('error', { error: e?.message || 'Could not clone your voice' }); throw e; } finally { this._preparing = null; }
@@ -70,15 +72,20 @@ export const MyVoice = {
       while (this.queue.length) {
         const item = this.queue.shift(); if (item.g !== this.gen) { item.hooks.onEnd?.(); continue; }
         const g = this.gen, parts = [], t0 = performance.now();
-        // fast devices stream as it generates; slower ones play each sentence once it is complete, so it never stutters
-        const stream = this.speed >= 1.3; let started = false;
+        // Start talking as early as possible without running out of audio mid-sentence:
+        // hold back only as much as this device needs, based on how fast it has been so far.
+        const words = item.text.trim().split(/\s+/).length, est = words * 0.38 + 0.4;
+        const sp = this.speed || 0.35, need = sp >= 1.3 ? 0.25 : Math.max(0.6, est * (1 - sp) + 0.4);
+        let started = false, have = 0, n = 0;
+        const flush = () => { for (const p of parts) { if (!started) { started = true; this.schedule(item, p); } else this.play(p); } parts.length = 0; };
         await this.tts.generate(item.text, { voice: this.voice, onChunk: a => {
-          if (g !== this.gen) return;
-          if (stream) { if (!started) { started = true; this.schedule(item, null); } this.play(a); } else parts.push(a);
+          if (g !== this.gen) return; n += a.length;
+          if (started) { this.play(a); return; }
+          parts.push(a); have += a.length / SR; if (have >= need) flush();
         } }).catch(() => null);
         if (g !== this.gen) { item.hooks.onEnd?.(); continue; }
-        let n = 0; parts.forEach(p => n += p.length); const secs = (stream ? 0 : n / SR);
-        if (!stream && n) { const buf = new Float32Array(n); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; } this.schedule(item, buf); }
+        if (parts.length) flush();
+        const secs = n / SR;
         const took = (performance.now() - t0) / 1000; if (secs > 0.8) this.speed = this.speed ? this.speed * 0.5 + (secs / took) * 0.5 : secs / took;
         const end = this.next, wait = Math.max(0, (end - this.ctx.currentTime) * 1000);
         setTimeout(() => { if (g === this.gen) item.hooks.onEnd?.(); }, wait + 60);
