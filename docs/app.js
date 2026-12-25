@@ -43,6 +43,8 @@ const server = { ok: null, hasKey: false, needsCode: false };
 let previewAI = null;
 async function checkServer() {
   // GitHub Pages is a static site: the AI is called straight from this device with the user's own free Gemini key.
+  // On Cloudflare the site has its own free AI at /api/chat, so nobody needs a key.
+  try { const r = await fetch('/api/chat', { cache: 'no-store' }); const j = r.ok ? await r.json() : null; if (j?.ok) { Object.assign(server, { ok: true, hasKey: true, needsCode: false, provider: 'cloudflare' }); if (cur === 'settings') renderSettings(); if (cur === 'home') renderHome(); if (cur === 'twin') renderChat(); return; } } catch (e) {}
   const key = lsGet('gemini-key');
   Object.assign(server, { ok: !!key, hasKey: !!key, needsCode: false, provider: key ? 'gemini-direct' : null });
   if (!key && window.claude?.use) { try { previewAI = await window.claude.use('sample'); } catch (e) { previewAI = null; } if (previewAI) Object.assign(server, { ok: true, hasKey: true, needsCode: false, provider: 'preview' }); }
@@ -532,8 +534,8 @@ $('#s-code').oninput = e => { const v = e.target.value.trim(); lsSet('gemini-key
 $('#s-test').onclick = async () => { const b = $('#s-test'); b.disabled = true; b.textContent = 'Testing…'; try { const t = await geminiDirect({ system: 'Reply in five words or fewer.', messages: [{ role: 'user', content: 'Say hello.' }], maxTokens: 50 }); toast('It works! Gemini said: ' + t.trim()); } catch (e) { toast(aiError(e), 9000); } b.disabled = false; b.textContent = 'Test my key'; };
 function renderSettings() {
   const s = P.settings; Object.entries(TOGS).forEach(([id, k]) => $('#' + id).checked = !!s[k]); $('#s-code').value = lsGet('gemini-key') || '';
-  $('#s-server').textContent = server.provider === 'preview' ? 'Preview mode inside Claude.' : server.hasKey ? 'Your free Gemini key is saved on this device only. Each phone or computer needs it pasted once.' : 'Paste your free Gemini key below. Get one at aistudio.google.com/apikey. It is saved on this device only and never shared with anyone who visits your site.';
-  $('#s-code-w').hidden = server.provider === 'preview';
+  $('#s-server').textContent = server.provider === 'preview' ? 'Preview mode inside Claude.' : server.provider === 'cloudflare' ? 'Your twin uses the site\'s own free AI. No key needed, for you or anyone who visits.' : server.hasKey ? 'Your free Gemini key is saved on this device only. Each phone or computer needs it pasted once.' : 'Paste your free Gemini key below. Get one at aistudio.google.com/apikey. It is saved on this device only and never shared with anyone who visits your site.';
+  $('#s-code-w').hidden = server.provider === 'preview' || server.provider === 'cloudflare';
   const cs = [['AI brain', server.ok && server.hasKey], ['3D rendering (WebGL)', !!head], ['Camera for the face scan', !!navigator.mediaDevices?.getUserMedia], ['Hands-free listening', !!SR], ['Twin speaks out loud', !!synth && voiceList().length > 0]];
   $('#s-caps').innerHTML = cs.map(([n, ok]) => `<div class="row" style="align-items:center"><span class="dot ${ok ? 'y' : ''}">${ok ? '✓' : ''}</span><span>${n}<span class="mute small"> — ${ok ? 'working' : 'not available here'}</span></span></div>`).join('');
   $('#s-data').innerHTML = [['Face scan', P.twin ? '3D scan with ' + Object.keys(P.twin.morphs || {}).length + ' expressions' : 'none'], ['Voice recordings', P.voice ? (P.voice.samples?.length || 0) + ' recordings' : 'none'], ['Conversations', String(P.convos.length)], ['Study data', P.study.materials.length + ' materials, ' + P.study.decks.length + ' decks, ' + P.study.results.length + ' tests']].map(([a, b]) => `<div class="row" style="justify-content:space-between"><span>${a}</span><span class="mute">${esc(b)}</span></div>`).join('');
